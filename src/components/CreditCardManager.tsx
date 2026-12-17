@@ -1036,7 +1036,7 @@ export const CreditCardManager: React.FC<CreditCardManagerProps> = ({
           onClick={onNextStep}
           className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg text-xs shadow-xs transition-colors cursor-pointer flex items-center gap-2"
         >
-          <span>Continue to W-2s & Income</span>
+          <span>Continue to Home Office &amp; Vehicle</span>
           <span>→</span>
         </button>
       </div>

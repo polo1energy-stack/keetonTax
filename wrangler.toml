@@ -1,0 +1,21 @@
+name = "the-keeton-taxflow"
+main = "src/worker.ts"
+compatibility_date = "2025-11-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+# Optional Cloudflare D1 SQLite Database for persistent user logins, orders & tax vaults:
+# 1. Run: npx wrangler d1 create keeton-taxflow-db
+# 2. Paste the database_id below and uncomment [[d1_databases]]
+# 3. Run: npx wrangler d1 execute keeton-taxflow-db --remote --file=./cloudflare/d1-schema.sql
+#
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "keeton-taxflow-db"
+# database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Recommended production secret (set via CLI, never commit):
+# npx wrangler secret put SESSION_SECRET

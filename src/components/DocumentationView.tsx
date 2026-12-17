@@ -578,7 +578,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({
                   <div className="font-bold text-slate-900 text-sm">Schedule C Line Mappings:</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                     <div className="bg-white p-2.5 rounded border border-slate-200">
-                      <strong>Line 8: Advertising</strong> (Google Ads, Meta, flyers, PR)
+                      <strong>Line 8: Advertising</strong> (Search Ads, Meta, flyers, PR)
                     </div>
                     <div className="bg-white p-2.5 rounded border border-slate-200">
                       <strong>Line 9: Car & Truck</strong> (Gas, parking, tolls, repairs)

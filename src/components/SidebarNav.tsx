@@ -15,9 +15,11 @@ import {
   ShieldCheck,
   Printer,
   ChevronRight,
+  Cloud,
 } from "lucide-react";
 import { TaxWorkflowStep, TaxCalculationResult, TaxReturnState } from "../types/tax";
 import { formatCurrency } from "../utils/taxCalculator";
+import { useAuth } from "../context/AuthContext";
 
 interface SidebarNavProps {
   currentStep: TaxWorkflowStep;
@@ -26,6 +28,7 @@ interface SidebarNavProps {
   calculation: TaxCalculationResult;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
+  onOpenCloudModal?: () => void;
 }
 
 export const SidebarNav: React.FC<SidebarNavProps> = ({
@@ -35,7 +38,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   calculation,
   isMobileOpen = false,
   onCloseMobile,
+  onOpenCloudModal,
 }) => {
+  const { activeOrder } = useAuth();
   const isRefund = calculation.refundAmount > 0;
   const isOwed = calculation.amountOwed > 0;
   const creditCardCount = state.business.creditCardTransactions?.length || 0;
@@ -90,6 +95,39 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
 
           {/* Navigation Links */}
           <nav className="p-3 space-y-4 overflow-y-auto max-h-[calc(100vh-230px)] scrollbar-thin scrollbar-thumb-slate-800">
+            {/* STAGE 0: CUSTOMER PIPELINE & CHECKOUT */}
+            <div>
+              <div className="text-sky-400 text-[10px] uppercase tracking-wider mb-2 px-2 font-extrabold flex items-center justify-between">
+                <span>0. Start &amp; Checkout</span>
+                <span
+                  className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold ${
+                    activeOrder
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-amber-500/20 text-amber-300"
+                  }`}
+                >
+                  {activeOrder ? "PAID" : "PAY"}
+                </span>
+              </div>
+              <div className="space-y-1">
+                <button
+                  id="nav-filing-pipeline"
+                  onClick={() => handleStepClick("pipeline")}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer border ${
+                    currentStep === "pipeline"
+                      ? "bg-sky-600/20 text-sky-200 border-sky-500/40 font-semibold shadow-xs"
+                      : "text-slate-300 hover:bg-slate-800/60 hover:text-white border-transparent"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <CreditCard className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Filing Pipeline &amp; Pay</span>
+                  </div>
+                  <ChevronRight className="w-3 h-3 opacity-60" />
+                </button>
+              </div>
+            </div>
+
             {/* SEGMENT 1: PERSONAL TAXES */}
             <div>
               <div className="text-emerald-400 text-[10px] uppercase tracking-wider mb-2 px-2 font-extrabold flex items-center justify-between">
@@ -259,6 +297,32 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Edge Vault Backend */}
+            <div>
+              <div className="text-emerald-400/90 text-[10px] uppercase tracking-wider mb-2 px-2 font-bold flex items-center justify-between">
+                <span>Account &amp; Vault</span>
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              </div>
+              <div className="space-y-1">
+                <button
+                  id="nav-cloud-sync"
+                  onClick={() => {
+                    if (onOpenCloudModal) onOpenCloudModal();
+                    if (onCloseMobile) onCloseMobile();
+                  }}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer bg-slate-800/80 hover:bg-slate-800 text-emerald-300 border border-emerald-500/30 shadow-xs"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Cloud className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Taxpayer Login &amp; Vault</span>
+                  </div>
+                  <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-mono font-semibold">
+                    EDGE
+                  </span>
+                </button>
+              </div>
+            </div>
           </nav>
         </div>
 
@@ -290,7 +354,13 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             </div>
             <div className="mt-2.5 pt-2 border-t border-slate-700/50 flex items-center justify-between text-[10px] text-slate-400">
               <span>AGI: {formatCurrency(calculation.agi)}</span>
-              <span>State: {formatCurrency(calculation.stateResult?.stateRefundOrBalanceDue || 0)}</span>
+              <span>
+                {calculation.stateResult?.stateRefund > 0
+                  ? `State +${formatCurrency(calculation.stateResult.stateRefund)}`
+                  : calculation.stateResult?.stateAmountOwed > 0
+                  ? `State Due ${formatCurrency(calculation.stateResult.stateAmountOwed)}`
+                  : `State: $0`}
+              </span>
             </div>
           </div>
         </div>

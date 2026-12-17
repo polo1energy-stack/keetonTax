@@ -1,6 +1,6 @@
 {
   "name": "THE KEETON TAXFLOW",
-  "description": "THE KEETON TAXFLOW - Professional IRS Form 1040 tax preparation software featuring advanced tax calculation formulas, credit card deduction ledger, Schedule C automation, Gemini AI CPA audit advisor, and emailable PDF tax return package export.",
+  "description": "THE KEETON TAXFLOW - Professional IRS Form 1040 tax preparation software featuring advanced tax calculation formulas, credit card deduction ledger, Schedule C automation, IRS statutory audit advisor, email/password taxpayer vault, and emailable PDF tax return package export.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

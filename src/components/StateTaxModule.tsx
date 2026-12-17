@@ -26,12 +26,14 @@ interface StateTaxModuleProps {
   taxState: TaxReturnState;
   calculation: TaxCalculationResult;
   onUpdateTaxState: (updater: (prev: TaxReturnState) => TaxReturnState) => void;
+  onSaveAndContinue?: () => void;
 }
 
 export const StateTaxModule: React.FC<StateTaxModuleProps> = ({
   taxState,
   calculation,
   onUpdateTaxState,
+  onSaveAndContinue,
 }) => {
   const currentCode = taxState.stateReturn?.stateCode || taxState.taxpayer.state || "CA";
   const stateRule = getStateTaxRule(currentCode);
@@ -518,6 +520,23 @@ export const StateTaxModule: React.FC<StateTaxModuleProps> = ({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Bottom Pipeline Save & Continue Bar */}
+      {onSaveAndContinue && (
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-xs text-slate-600">
+            <span className="font-bold text-slate-900">Stage 4 Complete?</span> Save {stateRule.stateName} state return to Firestore and review your Master 1040 Summary.
+          </div>
+          <button
+            type="button"
+            onClick={onSaveAndContinue}
+            className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs shadow-xs transition-colors cursor-pointer flex items-center gap-2 shrink-0"
+          >
+            <span>Save State DB &amp; Continue to Master Summary</span>
+            <span>→</span>
+          </button>
         </div>
       )}
     </div>

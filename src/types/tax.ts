@@ -41,6 +41,8 @@ export type TaxWorkflowStep =
   | "ai_advisor"
   | "form1040"
   | "documentation"
+  | "cloud_sync"
+  | "pipeline"
   // Legacy aliases for backward compatibility
   | "taxpayer"
   | "credit_cards"

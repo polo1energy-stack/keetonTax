@@ -37,6 +37,7 @@ import {
   DeductionOpportunityItem,
 } from "../utils/aiMultiAgentEngine";
 import { formatCurrency } from "../utils/taxCalculator";
+import { useAuth } from "../context/AuthContext";
 
 interface AiAuditAdvisorProps {
   state: TaxReturnState;
@@ -60,10 +61,22 @@ export const AiAuditAdvisor: React.FC<AiAuditAdvisorProps> = ({
   // Local Deterministic Multi-Agent Analysis (runs instantly)
   const localReport: MultiAgentAuditReport = runLocalMultiAgentAudit(state, calculation);
 
-  // Cloud Gemini Deep Scan State
-  const [geminiAnalysis, setGeminiAnalysis] = useState<any | null>(null);
+  // Edge Deep Audit Scan State
+  const [cloudAuditAnalysis, setCloudAuditAnalysis] = useState<any | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
+
+  // Edge Deduction Hunter State
+  const [cloudDeductions, setCloudDeductions] = useState<any | null>(null);
+  const [isHuntingDeductions, setIsHuntingDeductions] = useState(false);
+  const [deductionError, setDeductionError] = useState<string | null>(null);
+
+  // Edge Document Compliance State
+  const [cloudCompliance, setCloudCompliance] = useState<any | null>(null);
+  const [isCheckingCompliance, setIsCheckingCompliance] = useState(false);
+  const [complianceError, setComplianceError] = useState<string | null>(null);
+
+  const { logAuditReport } = useAuth();
 
   // Audit filter state
   const [auditFilter, setAuditFilter] = useState<"all" | "danger" | "warning" | "favorable">("all");
@@ -83,55 +96,131 @@ export const AiAuditAdvisor: React.FC<AiAuditAdvisorProps> = ({
   // Applied Opportunities Tracking
   const [appliedOpps, setAppliedOpps] = useState<Record<string, boolean>>({});
 
-  // Trigger Gemini Deep Scan
+  const buildTaxAuditPayload = () => ({
+    taxData: {
+      taxYear: state.taxYear,
+      taxpayer: {
+        filingStatus: state.taxpayer.filingStatus,
+        state: state.taxpayer.state,
+        dependentsCount: state.taxpayer.dependents?.length || 0,
+      },
+      w2Count: state.w2s?.length || 0,
+      w2WagesTotal: calculation.w2WagesTotal,
+      w2Withheld: calculation.w2FederalTaxWithheld,
+      form1099Count: state.form1099NECs?.length || 0,
+      scheduleCGrossRevenue: state.business.grossReceipts,
+      scheduleCNetProfit: calculation.scheduleCNetProfit,
+      scheduleCTotalExpenses: calculation.scheduleCTotalExpenses,
+      creditCardDeductionsTotal: calculation.totalCreditCardDeductions,
+      creditCardTransactionCount: state.business.creditCardTransactions?.length || 0,
+      homeOfficeDeduction: state.business.homeOfficeSquareFeet
+        ? Math.min(300, state.business.homeOfficeSquareFeet) * 5
+        : 0,
+      agi: calculation.agi,
+      taxableIncome: calculation.taxableIncome,
+      totalTax: calculation.totalTax,
+      totalPayments: calculation.totalPayments,
+      refundAmount: calculation.refundAmount,
+      amountOwed: calculation.amountOwed,
+      stateCode: state.stateReturn?.stateCode || state.taxpayer.state || "CA",
+      stateTaxLiability: calculation.stateResult?.stateTaxAfterCredits || 0,
+      sampleTransactions: (state.business.creditCardTransactions || []).slice(0, 15),
+    },
+  });
+
+  // Trigger Edge Deep Scan (Tab 1)
   const runCloudDeepScan = async () => {
     setIsScanning(true);
     setScanError(null);
 
     try {
-      const payload = {
-        taxData: {
-          taxYear: state.taxYear,
-          taxpayer: state.taxpayer,
-          w2Count: state.w2s?.length || 0,
-          w2WagesTotal: calculation.w2WagesTotal,
-          w2Withheld: calculation.w2FederalTaxWithheld,
-          form1099Count: state.form1099NECs?.length || 0,
-          scheduleCGrossRevenue: state.business.grossReceipts,
-          scheduleCNetProfit: calculation.scheduleCNetProfit,
-          scheduleCTotalExpenses: calculation.scheduleCTotalExpenses,
-          creditCardDeductionsTotal: calculation.totalCreditCardDeductions,
-          creditCardTransactionCount: state.business.creditCardTransactions?.length || 0,
-          homeOfficeDeduction: state.business.homeOfficeSquareFeet
-            ? Math.min(300, state.business.homeOfficeSquareFeet) * 5
-            : 0,
-          agi: calculation.agi,
-          taxableIncome: calculation.taxableIncome,
-          totalTax: calculation.totalTax,
-          totalPayments: calculation.totalPayments,
-          refundAmount: calculation.refundAmount,
-          amountOwed: calculation.amountOwed,
-          sampleTransactions: (state.business.creditCardTransactions || []).slice(0, 15),
-        },
-      };
-
       const res = await fetch("/api/ai/audit-check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(buildTaxAuditPayload()),
       });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to complete AI deep scan.");
+        throw new Error(data.error || "Failed to complete deep audit scan.");
       }
 
-      setGeminiAnalysis(data.analysis);
+      setCloudAuditAnalysis(data.analysis);
+      logAuditReport(
+        "audit_sentinel",
+        Number(data.analysis?.overallRiskScore ?? localReport.overallRiskScore),
+        String(data.analysis?.summary || "Edge Deep Audit completed."),
+        data.analysis || {},
+        state,
+        calculation
+      ).catch(() => {});
     } catch (err: any) {
       console.error(err);
       setScanError(err.message || "Failed to perform AI deep audit.");
     } finally {
       setIsScanning(false);
+    }
+  };
+
+  // Trigger Gemini Cloud Deduction Hunter (Tab 2)
+  const runCloudDeductionHunt = async () => {
+    setIsHuntingDeductions(true);
+    setDeductionError(null);
+    try {
+      const res = await fetch("/api/ai/deduction-hunter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildTaxAuditPayload()),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to run Cloud Deduction Hunter.");
+      }
+      setCloudDeductions(data.result);
+      logAuditReport(
+        "deduction_hunter",
+        localReport.overallRiskScore,
+        String(data.result?.summary || "Cloud Deduction Hunter completed."),
+        data.result || {},
+        state,
+        calculation
+      ).catch(() => {});
+    } catch (err: any) {
+      console.error(err);
+      setDeductionError(err.message || "Failed to run Cloud Deduction Hunter.");
+    } finally {
+      setIsHuntingDeductions(false);
+    }
+  };
+
+  // Trigger Gemini Document Compliance Check (Tab 4)
+  const runCloudDocCompliance = async () => {
+    setIsCheckingCompliance(true);
+    setComplianceError(null);
+    try {
+      const res = await fetch("/api/ai/document-compliance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildTaxAuditPayload()),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to run IRS Form Standards check.");
+      }
+      setCloudCompliance(data.result);
+      logAuditReport(
+        "doc_compliance",
+        Number(data.result?.complianceScore ?? 95),
+        String(data.result?.irsFormStandardsNotes || "IRS Form Standards check completed."),
+        data.result || {},
+        state,
+        calculation
+      ).catch(() => {});
+    } catch (err: any) {
+      console.error(err);
+      setComplianceError(err.message || "Failed to verify IRS form standards.");
+    } finally {
+      setIsCheckingCompliance(false);
     }
   };
 
@@ -394,6 +483,48 @@ export const AiAuditAdvisor: React.FC<AiAuditAdvisorProps> = ({
               </button>
             </div>
 
+            {/* Cloud Deep Scan Error or Live Result */}
+            {scanError && (
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                <AlertOctagon className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{scanError}</span>
+              </div>
+            )}
+
+            {cloudAuditAnalysis && (
+              <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-extrabold text-indigo-950 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-indigo-600" />
+                    <span>Edge CPA Deep Audit Report — {cloudAuditAnalysis.overallRiskLevel}</span>
+                  </div>
+                  <span className="font-mono font-bold px-2.5 py-0.5 rounded bg-indigo-600 text-white">
+                    Audit Score: {cloudAuditAnalysis.overallRiskScore}/100
+                  </span>
+                </div>
+                <p className="text-indigo-950 leading-relaxed">{cloudAuditAnalysis.summary}</p>
+                {Array.isArray(cloudAuditAnalysis.redFlags) && cloudAuditAnalysis.redFlags.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-indigo-200">
+                    <div className="font-bold text-indigo-900">Statutory Audit Findings ({cloudAuditAnalysis.redFlags.length})</div>
+                    {cloudAuditAnalysis.redFlags.map((rf: any, idx: number) => (
+                      <div key={idx} className="bg-white p-3 rounded-lg border border-indigo-100 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900">{rf.title}</span>
+                          {rf.ircCodeReference && (
+                            <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                              {rf.ircCodeReference}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-slate-600">{rf.description}</p>
+                        <p className="text-indigo-800 font-medium">Fix: {rf.recommendedFix}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Overview Banner */}
             <div
               className={`p-4 rounded-xl border flex items-start gap-3 ${
@@ -627,13 +758,62 @@ export const AiAuditAdvisor: React.FC<AiAuditAdvisorProps> = ({
               </p>
             </div>
 
-            <div className="bg-emerald-500/20 border border-emerald-400/40 rounded-xl px-5 py-3 text-right shrink-0">
-              <div className="text-[11px] text-emerald-300 font-medium">Eligible Strategies</div>
-              <div className="text-2xl font-black font-mono text-emerald-400">
-                {localReport.deductionOpportunities.length} Opportunities
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <div className="bg-emerald-500/20 border border-emerald-400/40 rounded-xl px-5 py-3 text-right">
+                <div className="text-[11px] text-emerald-300 font-medium">Eligible Strategies</div>
+                <div className="text-2xl font-black font-mono text-emerald-400">
+                  {localReport.deductionOpportunities.length} Opportunities
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={runCloudDeductionHunt}
+                disabled={isHuntingDeductions}
+                className="px-4 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs rounded-xl flex items-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
+              >
+                <RefreshCw className={`w-4 h-4 ${isHuntingDeductions ? "animate-spin" : ""}`} />
+                <span>{isHuntingDeductions ? "Hunting..." : "Run Cloud AI Hunt"}</span>
+              </button>
             </div>
           </div>
+
+          {deductionError && (
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+              <AlertOctagon className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{deductionError}</span>
+            </div>
+          )}
+
+          {cloudDeductions && (
+            <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-5 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-extrabold text-emerald-950 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-emerald-600" />
+                  Edge Deduction Discovery (Logged to Vault)
+                </span>
+                <span className="font-mono font-black text-emerald-700">
+                  Est. Savings: {formatCurrency(cloudDeductions.totalEstimatedSavings || 0)}
+                </span>
+              </div>
+              <p className="text-emerald-950 leading-relaxed">{cloudDeductions.summary}</p>
+              {Array.isArray(cloudDeductions.opportunities) && cloudDeductions.opportunities.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+                  {cloudDeductions.opportunities.map((op: any, idx: number) => (
+                    <div key={idx} className="bg-white p-3.5 rounded-lg border border-emerald-200 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900">{op.title}</span>
+                        <span className="font-mono font-bold text-emerald-700">
+                          ~{formatCurrency(op.estimatedTaxSavings || 0)}
+                        </span>
+                      </div>
+                      <p className="text-slate-600">{op.description}</p>
+                      <div className="text-[10px] text-slate-500 font-mono">{op.statutoryBasis}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Opportunities Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -833,13 +1013,59 @@ export const AiAuditAdvisor: React.FC<AiAuditAdvisorProps> = ({
       {activeTab === "doc_compliance" && (
         <div className="space-y-6">
           <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
-            <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <FileCheck className="w-5 h-5 text-indigo-600" />
-              IRS Official Form Standards &amp; Box Layout Verifier
-            </h3>
-            <p className="text-xs text-slate-600">
-              Verifying that all Form 1040 line numbers, Schedule C categories, and wage statements conform to official IRS specifications (Rev. Proc. 2023-34).
-            </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <FileCheck className="w-5 h-5 text-indigo-600" />
+                  IRS Official Form Standards &amp; Box Layout Verifier
+                </h3>
+                <p className="text-xs text-slate-600 mt-1">
+                  Verifying that all Form 1040 line numbers, Schedule C categories, and wage statements conform to official IRS specifications.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={runCloudDocCompliance}
+                disabled={isCheckingCompliance}
+                className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-lg flex items-center gap-2 cursor-pointer disabled:opacity-60 shrink-0"
+              >
+                <RefreshCw className={`w-4 h-4 ${isCheckingCompliance ? "animate-spin" : ""}`} />
+                <span>{isCheckingCompliance ? "Verifying Forms..." : "Run Cloud IRS Box Check"}</span>
+              </button>
+            </div>
+
+            {complianceError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                {complianceError}
+              </div>
+            )}
+
+            {cloudCompliance && (
+              <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold text-indigo-950">
+                    Cloud Compliance Status: {cloudCompliance.isCompliant ? "IRS Standards Verified" : "Review Required"}
+                  </span>
+                  <span className="font-mono font-bold px-2.5 py-0.5 rounded bg-indigo-600 text-white">
+                    Score: {cloudCompliance.complianceScore}/100
+                  </span>
+                </div>
+                <p className="text-indigo-950">{cloudCompliance.irsFormStandardsNotes}</p>
+                {Array.isArray(cloudCompliance.boxChecks) && cloudCompliance.boxChecks.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {cloudCompliance.boxChecks.map((bc: any, idx: number) => (
+                      <div key={idx} className="bg-white p-2.5 rounded-lg border border-indigo-100">
+                        <div className="font-bold text-slate-900">
+                          {bc.formName} — {bc.boxOrLine}{" "}
+                          <span className="text-emerald-700 font-mono">[{bc.status}]</span>
+                        </div>
+                        <p className="text-slate-600 text-[11px]">{bc.details}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs space-y-1">
@@ -880,7 +1106,7 @@ export const AiAuditAdvisor: React.FC<AiAuditAdvisorProps> = ({
               <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                 <div>
                   <span className="text-[10px] bg-slate-900 text-white font-bold px-2 py-0.5 rounded">
-                    FORM W-2 (2024)
+                    FORM W-2 ({state.taxYear})
                   </span>
                   <h4 className="text-base font-black text-slate-900 mt-1">
                     Wage and Tax Statement (Copy B &amp; C)
@@ -949,6 +1175,24 @@ export const AiAuditAdvisor: React.FC<AiAuditAdvisorProps> = ({
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Bottom Pipeline CTA to Stage 7: E-Sign & Official Form 1040 PDF */}
+      {onNextStep && (
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-xs text-slate-600">
+            <span className="font-bold text-slate-900">Stage 6 Audit Review Complete?</span> Proceed to Form 8879 e-Signature &amp; Official Form 1040 PDF Export.
+          </div>
+          <button
+            type="button"
+            onClick={onNextStep}
+            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-xs transition-colors cursor-pointer flex items-center gap-2 shrink-0"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Proceed to Stage 7: Sign &amp; Print Official 1040 PDF</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
         </div>
       )}
     </div>

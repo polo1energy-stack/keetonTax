@@ -245,7 +245,7 @@ export const SAMPLE_CONSULTANT_STATE: TaxReturnState = {
       {
         id: "tx-1",
         date: "2024-01-15",
-        description: "Google Cloud Platform - Server & Database Infrastructure",
+        description: "Cloudflare Workers & Edge D1 - Server & Database Infrastructure",
         amount: 840.5,
         cardLast4: "4092",
         category: "software_subscriptions",

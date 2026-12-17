@@ -16,6 +16,7 @@ import { TaxReturnState, TaxCalculationResult } from "../types/tax";
 import { formatCurrency } from "../utils/taxCalculator";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
+import { useAuth } from "../context/AuthContext";
 
 interface EmailReturnModalProps {
   isOpen: boolean;
@@ -39,6 +40,7 @@ export const EmailReturnModal: React.FC<EmailReturnModalProps> = ({
   const [isCopied, setIsCopied] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [pdfSuccess, setPdfSuccess] = useState(false);
+  const { logFilingArtifact } = useAuth();
 
   if (!isOpen) return null;
 
@@ -106,51 +108,82 @@ IRS Form 1040, Schedule C, and Credit Card Expense Ledger attached.`;
     setTimeout(() => setIsCopied(false), 2500);
   };
 
+  const generateProgrammaticSummaryPdf = () => {
+    const pdf = new jsPDF("p", "mm", "a4");
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(16);
+    pdf.text(`THE KEETON TAXFLOW - FORM 1040 PACKAGE (${state.taxYear})`, 14, 18);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(10);
+    const lines = pdf.splitTextToSize(emailBodyText, 182);
+    let y = 28;
+    for (const line of lines) {
+      if (y > 280) {
+        pdf.addPage();
+        y = 18;
+      }
+      pdf.text(line, 14, y);
+      y += 5.2;
+    }
+    const filename = `The_Keeton_TaxFlow_Form_1040_${taxpayerName.replace(/\s+/g, "_")}_${state.taxYear}.pdf`;
+    pdf.save(filename);
+    return filename;
+  };
+
   const handleDownloadPdf = async () => {
     try {
       setIsGeneratingPdf(true);
       const element = document.getElementById("official-1040-document");
+      let filename = `The_Keeton_TaxFlow_Form_1040_${taxpayerName.replace(/\s+/g, "_")}_${state.taxYear}.pdf`;
+
       if (!element) {
-        // Fallback: trigger standard print dialog
-        window.print();
-        setIsGeneratingPdf(false);
-        return;
-      }
+        filename = generateProgrammaticSummaryPdf();
+      } else {
+        const canvas = await html2canvas(element, {
+          scale: 2,
+          useCORS: true,
+          logging: false,
+          backgroundColor: "#ffffff",
+        });
 
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: "#ffffff",
-      });
+        const imgData = canvas.toDataURL("image/png");
+        const pdf = new jsPDF("p", "mm", "a4");
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
 
-      const imgData = canvas.toDataURL("image/png");
-      const pdf = new jsPDF("p", "mm", "a4");
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+        let heightLeft = pdfHeight;
+        let position = 0;
+        const pageHeight = pdf.internal.pageSize.getHeight();
 
-      // Handle multi-page if content is long
-      let heightLeft = pdfHeight;
-      let position = 0;
-      const pageHeight = pdf.internal.pageSize.getHeight();
-
-      pdf.addImage(imgData, "PNG", 0, position, pdfWidth, pdfHeight);
-      heightLeft -= pageHeight;
-
-      while (heightLeft > 0) {
-        position = heightLeft - pdfHeight;
-        pdf.addPage();
         pdf.addImage(imgData, "PNG", 0, position, pdfWidth, pdfHeight);
         heightLeft -= pageHeight;
+
+        while (heightLeft > 0) {
+          position = heightLeft - pdfHeight;
+          pdf.addPage();
+          pdf.addImage(imgData, "PNG", 0, position, pdfWidth, pdfHeight);
+          heightLeft -= pageHeight;
+        }
+
+        pdf.save(filename);
       }
 
-      const filename = `The_Keeton_TaxFlow_Form_1040_${taxpayerName.replace(/\s+/g, "_")}_${state.taxYear}.pdf`;
-      pdf.save(filename);
+      logFilingArtifact(
+        "pdf_export",
+        `PDF-${state.taxYear}-${Date.now().toString().slice(-6)}`,
+        taxpayerName,
+        { filename, source: element ? "official_1040_dom" : "summary_pdf" },
+        state,
+        calculation
+      ).catch(() => {});
+
       setPdfSuccess(true);
       setTimeout(() => setPdfSuccess(false), 3000);
     } catch (err) {
       console.error("PDF generation error:", err);
-      window.print();
+      generateProgrammaticSummaryPdf();
+      setPdfSuccess(true);
+      setTimeout(() => setPdfSuccess(false), 3000);
     } finally {
       setIsGeneratingPdf(false);
     }
@@ -281,8 +314,16 @@ IRS Form 1040, Schedule C, and Credit Card Expense Ledger attached.`;
                 </span>
                 <a
                   href={mailtoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  onClick={() => {
+                    logFilingArtifact(
+                      "email_transmittal",
+                      `EML-${state.taxYear}-${Date.now().toString().slice(-6)}`,
+                      taxpayerName,
+                      { recipientEmail },
+                      state,
+                      calculation
+                    ).catch(() => {});
+                  }}
                   className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer text-center"
                 >
                   <Send className="w-3.5 h-3.5" />

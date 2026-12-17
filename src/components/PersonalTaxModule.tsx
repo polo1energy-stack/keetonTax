@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   TaxReturnState,
   TaxCalculationResult,
@@ -36,6 +36,7 @@ interface PersonalTaxModuleProps {
   onUpdateTaxState: (updater: (prev: TaxReturnState) => TaxReturnState) => void;
   activeSubTab?: "profile" | "questionnaire" | "income" | "deductions" | "credits" | "ai_review";
   onSubTabChange?: (tab: "profile" | "questionnaire" | "income" | "deductions" | "credits" | "ai_review") => void;
+  onSaveAndContinue?: () => void;
 }
 
 export const PersonalTaxModule: React.FC<PersonalTaxModuleProps> = ({
@@ -44,10 +45,15 @@ export const PersonalTaxModule: React.FC<PersonalTaxModuleProps> = ({
   onUpdateTaxState,
   activeSubTab = "profile",
   onSubTabChange,
+  onSaveAndContinue,
 }) => {
   const [currentTab, setCurrentTab] = useState<"profile" | "questionnaire" | "income" | "deductions" | "credits" | "ai_review">(
     activeSubTab
   );
+
+  useEffect(() => {
+    setCurrentTab(activeSubTab);
+  }, [activeSubTab]);
 
   const handleTabChange = (tab: "profile" | "questionnaire" | "income" | "deductions" | "credits" | "ai_review") => {
     setCurrentTab(tab);
@@ -1865,6 +1871,23 @@ export const PersonalTaxModule: React.FC<PersonalTaxModuleProps> = ({
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Bottom Pipeline Save & Continue Bar */}
+      {onSaveAndContinue && (
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-xs text-slate-600">
+            <span className="font-bold text-slate-900">Stage 2 Complete?</span> Save Personal 1040 profile, W-2s &amp; credits to Firestore and proceed to Business / Schedule C.
+          </div>
+          <button
+            type="button"
+            onClick={onSaveAndContinue}
+            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-xs transition-colors cursor-pointer flex items-center gap-2 shrink-0"
+          >
+            <span>Save Personal DB &amp; Continue to Business</span>
+            <span>→</span>
+          </button>
         </div>
       )}
     </div>

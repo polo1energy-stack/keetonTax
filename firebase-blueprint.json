@@ -1,0 +1,350 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated taxpayer or preparer account profile",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "Verified email address"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Display or legal name"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1024,
+          "description": "Profile avatar URL"
+        },
+        "activePlanId": {
+          "type": "string",
+          "enum": ["free_preview", "personal_essential", "business_pro", "dual_state_suite"],
+          "description": "Current active filing tier"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": ["userId", "email", "createdAt", "updatedAt"]
+    },
+    "TaxReturnRecord": {
+      "title": "TaxReturnRecord",
+      "description": "Master Form 1040 return envelope tracking pipeline stage, payment status, and full state snapshot",
+      "type": "object",
+      "properties": {
+        "returnId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique identifier for the tax return"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner"
+        },
+        "taxYear": {
+          "type": "number",
+          "description": "Applicable IRS tax year"
+        },
+        "clientName": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "Primary taxpayer name"
+        },
+        "filingStatus": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "IRS filing status"
+        },
+        "pipelineStage": {
+          "type": "string",
+          "enum": ["checkout", "personal", "business", "state", "summary", "ai_audit", "filed_pdf"],
+          "description": "Current step in the customer filing pipeline"
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["unpaid", "paid"],
+          "description": "Whether this return filing package has been paid"
+        },
+        "planId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Purchased tax filing tier identifier"
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Linked payment order ID"
+        },
+        "refundAmount": {
+          "type": "number",
+          "description": "Computed federal refund amount"
+        },
+        "amountOwed": {
+          "type": "number",
+          "description": "Computed federal amount owed"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "in_review", "ready_to_file", "filed", "archived"],
+          "description": "Lifecycle status of the return"
+        },
+        "returnPayload": {
+          "type": "string",
+          "maxLength": 900000,
+          "description": "Serialized TaxReturnState snapshot for rapid hydration"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": ["returnId", "ownerId", "taxYear", "status", "pipelineStage", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "SectionRecord": {
+      "title": "SectionRecord",
+      "description": "Normalized section document stored under personal_sections, business_sections, or state_sections",
+      "type": "object",
+      "properties": {
+        "sectionId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "returnId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sectionType": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "completeness": {
+          "type": "number"
+        },
+        "summaryText": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "data": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["sectionId", "ownerId", "returnId", "sectionType", "completeness", "data", "createdAt", "updatedAt"]
+    },
+    "AuditLogRecord": {
+      "title": "AuditLogRecord",
+      "description": "Immutable AI CPA Audit Sentinel, Deduction Hunter, or Compliance scan snapshot",
+      "type": "object",
+      "properties": {
+        "auditId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "returnId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "auditType": {
+          "type": "string",
+          "enum": ["audit_sentinel", "deduction_hunter", "doc_compliance"]
+        },
+        "riskScore": {
+          "type": "number"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "reportData": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["auditId", "ownerId", "returnId", "auditType", "riskScore", "summary", "reportData", "createdAt"]
+    },
+    "FilingArtifactRecord": {
+      "title": "FilingArtifactRecord",
+      "description": "Immutable filing record for Form 8879 e-signature, PDF download, print, or client email transmittal",
+      "type": "object",
+      "properties": {
+        "artifactId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "returnId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "artifactType": {
+          "type": "string",
+          "enum": ["esign_8879", "pdf_export", "print_package", "email_transmittal"]
+        },
+        "signerName": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "receiptCode": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "metadata": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["artifactId", "ownerId", "returnId", "artifactType", "receiptCode", "createdAt"]
+    },
+    "PaymentOrderRecord": {
+      "title": "PaymentOrderRecord",
+      "description": "Customer checkout order and payment receipt record",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "returnId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["personal_essential", "business_pro", "dual_state_suite"]
+        },
+        "planName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "amountCents": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "paymentMethod": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "paid", "refunded"]
+        },
+        "receiptNumber": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["orderId", "ownerId", "returnId", "planId", "planName", "amountCents", "currency", "paymentMethod", "status", "receiptNumber", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Authenticated user profiles isolated per UID"
+    },
+    "/orders/{orderId}": {
+      "schema": "PaymentOrderRecord",
+      "description": "Customer checkout orders and verified payment receipts"
+    },
+    "/tax_returns/{returnId}": {
+      "schema": "TaxReturnRecord",
+      "description": "Master Form 1040 return envelope and pipeline state"
+    },
+    "/tax_returns/{returnId}/personal_sections/{sectionId}": {
+      "schema": "SectionRecord",
+      "description": "Personal Tax section databases (profile, w2_income, investments, deductions_credits)"
+    },
+    "/tax_returns/{returnId}/business_sections/{sectionId}": {
+      "schema": "SectionRecord",
+      "description": "Business & Schedule C section databases (profile, revenue_1099, credit_card_ledger, home_vehicle)"
+    },
+    "/tax_returns/{returnId}/state_sections/{stateCode}": {
+      "schema": "SectionRecord",
+      "description": "50-State Tax return databases partitioned by state code"
+    },
+    "/tax_returns/{returnId}/audit_logs/{auditId}": {
+      "schema": "AuditLogRecord",
+      "description": "Immutable AI CPA Audit Sentinel, Deduction Hunter, and Compliance reports"
+    },
+    "/tax_returns/{returnId}/filing_artifacts/{artifactId}": {
+      "schema": "FilingArtifactRecord",
+      "description": "Immutable Form 8879 e-signature, PDF export, and transmittal logs"
+    }
+  }
+}

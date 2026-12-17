@@ -1,0 +1,324 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 1: Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Security Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'nts4atl@gmail.com';
+    }
+
+    // Master Gate helper for subcollections under /tax_returns/{returnId}
+    function isReturnOwner(returnId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/tax_returns/$(returnId)) &&
+        get(/databases/$(database)/documents/tax_returns/$(returnId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'email', 'displayName', 'photoURL', 'activePlanId', 'createdAt', 'updatedAt']) &&
+        data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid &&
+        data.email is string && data.email.size() > 0 && data.email.size() <= 256 &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 128)) &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1024)) &&
+        (!('activePlanId' in data) || (data.activePlanId is string && data.activePlanId in ['free_preview', 'personal_essential', 'business_pro', 'dual_state_suite'])) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTaxReturn(data) {
+      return data.keys().hasAll(['returnId', 'ownerId', 'taxYear', 'status', 'pipelineStage', 'paymentStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'returnId', 'ownerId', 'taxYear', 'clientName', 'filingStatus',
+          'pipelineStage', 'paymentStatus', 'planId', 'orderId',
+          'refundAmount', 'amountOwed', 'status', 'returnPayload',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.returnId is string && isValidId(data.returnId) &&
+        data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+        data.taxYear is number && data.taxYear >= 2020 && data.taxYear <= 2040 &&
+        data.status is string && data.status in ['draft', 'in_review', 'ready_to_file', 'filed', 'archived'] &&
+        data.pipelineStage is string && data.pipelineStage in ['checkout', 'personal', 'business', 'state', 'summary', 'ai_audit', 'filed_pdf'] &&
+        data.paymentStatus is string && data.paymentStatus in ['unpaid', 'paid'] &&
+        (!('clientName' in data) || (data.clientName is string && data.clientName.size() <= 256)) &&
+        (!('filingStatus' in data) || (data.filingStatus is string && data.filingStatus.size() <= 64)) &&
+        (!('planId' in data) || (data.planId is string && data.planId.size() <= 64)) &&
+        (!('orderId' in data) || (data.orderId is string && data.orderId.size() <= 128)) &&
+        (!('refundAmount' in data) || data.refundAmount is number) &&
+        (!('amountOwed' in data) || data.amountOwed is number) &&
+        (!('returnPayload' in data) || (data.returnPayload is string && data.returnPayload.size() <= 900000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSectionRecord(data, expectedReturnId, expectedSectionId) {
+      return data.keys().hasAll(['sectionId', 'ownerId', 'returnId', 'sectionType', 'completeness', 'data', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['sectionId', 'ownerId', 'returnId', 'sectionType', 'completeness', 'summaryText', 'data', 'createdAt', 'updatedAt']) &&
+        data.sectionId is string && isValidId(data.sectionId) && data.sectionId == expectedSectionId &&
+        data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+        data.returnId is string && isValidId(data.returnId) && data.returnId == expectedReturnId &&
+        data.sectionType is string && data.sectionType.size() > 0 && data.sectionType.size() <= 64 &&
+        data.completeness is number && data.completeness >= 0 && data.completeness <= 100 &&
+        (!('summaryText' in data) || (data.summaryText is string && data.summaryText.size() <= 512)) &&
+        data.data is map &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, expectedReturnId, expectedAuditId) {
+      return data.keys().hasAll(['auditId', 'ownerId', 'returnId', 'auditType', 'riskScore', 'summary', 'reportData', 'createdAt']) &&
+        data.keys().hasOnly(['auditId', 'ownerId', 'returnId', 'auditType', 'riskScore', 'summary', 'reportData', 'createdAt']) &&
+        data.auditId is string && isValidId(data.auditId) && data.auditId == expectedAuditId &&
+        data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+        data.returnId is string && isValidId(data.returnId) && data.returnId == expectedReturnId &&
+        data.auditType is string && data.auditType in ['audit_sentinel', 'deduction_hunter', 'doc_compliance'] &&
+        data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100 &&
+        data.summary is string && data.summary.size() <= 4000 &&
+        data.reportData is map &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFilingArtifact(data, expectedReturnId, expectedArtifactId) {
+      return data.keys().hasAll(['artifactId', 'ownerId', 'returnId', 'artifactType', 'receiptCode', 'createdAt']) &&
+        data.keys().hasOnly(['artifactId', 'ownerId', 'returnId', 'artifactType', 'signerName', 'receiptCode', 'metadata', 'createdAt']) &&
+        data.artifactId is string && isValidId(data.artifactId) && data.artifactId == expectedArtifactId &&
+        data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+        data.returnId is string && isValidId(data.returnId) && data.returnId == expectedReturnId &&
+        data.artifactType is string && data.artifactType in ['esign_8879', 'pdf_export', 'print_package', 'email_transmittal'] &&
+        (!('signerName' in data) || (data.signerName is string && data.signerName.size() <= 256)) &&
+        data.receiptCode is string && data.receiptCode.size() > 0 && data.receiptCode.size() <= 128 &&
+        (!('metadata' in data) || data.metadata is map) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPaymentOrder(data, expectedOrderId) {
+      return data.keys().hasAll(['orderId', 'ownerId', 'returnId', 'planId', 'planName', 'amountCents', 'currency', 'paymentMethod', 'status', 'receiptNumber', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['orderId', 'ownerId', 'returnId', 'planId', 'planName', 'amountCents', 'currency', 'paymentMethod', 'status', 'receiptNumber', 'createdAt', 'updatedAt']) &&
+        data.orderId is string && isValidId(data.orderId) && data.orderId == expectedOrderId &&
+        data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+        data.returnId is string && isValidId(data.returnId) &&
+        data.planId is string && data.planId in ['personal_essential', 'business_pro', 'dual_state_suite'] &&
+        data.planName is string && data.planName.size() > 0 && data.planName.size() <= 128 &&
+        data.amountCents is number && data.amountCents > 0 && data.amountCents <= 1000000 &&
+        data.currency is string && data.currency == 'USD' &&
+        data.paymentMethod is string && data.paymentMethod.size() > 0 && data.paymentMethod.size() <= 64 &&
+        data.status is string && data.status in ['pending', 'paid', 'refunded'] &&
+        data.receiptNumber is string && data.receiptNumber.size() > 0 && data.receiptNumber.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- 1. Users Collection (Strict PII Isolation) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'activePlanId', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // --- 2. Payment Orders Collection (Terminal State Locked) ---
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(orderId) &&
+        isValidPaymentOrder(incoming(), orderId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(orderId) &&
+        isValidPaymentOrder(incoming(), orderId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().returnId == existing().returnId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'paid' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentMethod', 'receiptNumber', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // --- 3. Master Tax Returns Collection ---
+    match /tax_returns/{returnId} {
+      allow get: if isValidId(returnId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(returnId) &&
+        isValidTaxReturn(incoming()) &&
+        incoming().returnId == returnId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(returnId) &&
+        isValidTaxReturn(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().returnId == existing().returnId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            (
+              // Action: Save Return Progress & Calculations
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'taxYear', 'clientName', 'filingStatus', 'pipelineStage',
+                'refundAmount', 'amountOwed', 'status', 'returnPayload', 'updatedAt'
+              ]) ||
+              // Action: Link Payment Entitlement
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'paymentStatus', 'planId', 'orderId', 'pipelineStage', 'status', 'updatedAt'
+                ]) &&
+                incoming().paymentStatus == 'paid' &&
+                'orderId' in incoming() &&
+                isValidId(incoming().orderId) &&
+                exists(/databases/$(database)/documents/orders/$(incoming().orderId)) &&
+                get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.ownerId == request.auth.uid &&
+                get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.status == 'paid'
+              )
+            )
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(returnId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // --- 3a. Personal Tax Section Databases ---
+      match /personal_sections/{sectionId} {
+        allow get: if isValidId(returnId) && isValidId(sectionId) && isReturnOwner(returnId);
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(returnId) && isValidId(sectionId) &&
+          isValidSectionRecord(incoming(), returnId, sectionId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isReturnOwner(returnId);
+        allow update: if isVerifiedUser() &&
+          isValidId(returnId) && isValidId(sectionId) &&
+          isValidSectionRecord(incoming(), returnId, sectionId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['sectionType', 'completeness', 'summaryText', 'data', 'updatedAt']) &&
+          isReturnOwner(returnId);
+        allow delete: if isVerifiedUser() && isValidId(returnId) && isValidId(sectionId) && isReturnOwner(returnId);
+      }
+
+      // --- 3b. Business & Schedule C Section Databases ---
+      match /business_sections/{sectionId} {
+        allow get: if isValidId(returnId) && isValidId(sectionId) && isReturnOwner(returnId);
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(returnId) && isValidId(sectionId) &&
+          isValidSectionRecord(incoming(), returnId, sectionId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isReturnOwner(returnId);
+        allow update: if isVerifiedUser() &&
+          isValidId(returnId) && isValidId(sectionId) &&
+          isValidSectionRecord(incoming(), returnId, sectionId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['sectionType', 'completeness', 'summaryText', 'data', 'updatedAt']) &&
+          isReturnOwner(returnId);
+        allow delete: if isVerifiedUser() && isValidId(returnId) && isValidId(sectionId) && isReturnOwner(returnId);
+      }
+
+      // --- 3c. State Return Section Databases ---
+      match /state_sections/{stateCode} {
+        allow get: if isValidId(returnId) && isValidId(stateCode) && isReturnOwner(returnId);
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(returnId) && isValidId(stateCode) &&
+          isValidSectionRecord(incoming(), returnId, stateCode) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isReturnOwner(returnId);
+        allow update: if isVerifiedUser() &&
+          isValidId(returnId) && isValidId(stateCode) &&
+          isValidSectionRecord(incoming(), returnId, stateCode) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['sectionType', 'completeness', 'summaryText', 'data', 'updatedAt']) &&
+          isReturnOwner(returnId);
+        allow delete: if isVerifiedUser() && isValidId(returnId) && isValidId(stateCode) && isReturnOwner(returnId);
+      }
+
+      // --- 3d. Immutable AI Audit Logs ---
+      match /audit_logs/{auditId} {
+        allow get: if isValidId(returnId) && isValidId(auditId) && isReturnOwner(returnId);
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(returnId) && isValidId(auditId) &&
+          isValidAuditLog(incoming(), returnId, auditId) &&
+          incoming().createdAt == request.time &&
+          isReturnOwner(returnId);
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(returnId) && isValidId(auditId) && isReturnOwner(returnId);
+      }
+
+      // --- 3e. Immutable Filing & PDF Artifacts ---
+      match /filing_artifacts/{artifactId} {
+        allow get: if isValidId(returnId) && isValidId(artifactId) && isReturnOwner(returnId);
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(returnId) && isValidId(artifactId) &&
+          isValidFilingArtifact(incoming(), returnId, artifactId) &&
+          incoming().createdAt == request.time &&
+          isReturnOwner(returnId);
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(returnId) && isValidId(artifactId);
+      }
+    }
+  }
+}

@@ -11,28 +11,98 @@ import {
   FileCheck,
   ShieldCheck,
   Send,
+  Lock,
+  PenTool,
 } from "lucide-react";
 import { TaxReturnState, TaxCalculationResult } from "../types/tax";
-import { formatCurrency, SCHEDULE_C_LINE_METADATA } from "../utils/taxCalculator";
+import { formatCurrency } from "../utils/taxCalculator";
 import { EmailReturnModal } from "./EmailReturnModal";
+import { useAuth } from "../context/AuthContext";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 
 interface Form1040PrintViewProps {
   state: TaxReturnState;
   calculation: TaxCalculationResult;
+  onGoToCheckout?: () => void;
 }
 
 export const Form1040PrintView: React.FC<Form1040PrintViewProps> = ({
   state,
   calculation,
+  onGoToCheckout,
 }) => {
   const printContainerRef = useRef<HTMLDivElement>(null);
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfDownloaded, setPdfDownloaded] = useState(false);
 
+  // Stage 7 Form 8879 E-Signature State
+  const { user, activeOrder, activeReturnId, logFilingArtifact, saveCurrentReturn } = useAuth();
+  const defaultSigner = `${state.taxpayer.firstName} ${state.taxpayer.lastName}`.trim();
+  const [signerName, setSignerName] = useState(defaultSigner);
+  const [selfSelectPin, setSelfSelectPin] = useState("");
+  const [agreedToPerjury, setAgreedToPerjury] = useState(false);
+  const [isSigning, setIsSigning] = useState(false);
+  const [signError, setSignError] = useState<string | null>(null);
+  const [signedReceipt, setSignedReceipt] = useState<{
+    receiptCode: string;
+    submissionHash: string;
+    signerName: string;
+    signedAt: string;
+  } | null>(null);
+
+  const handleSignForm8879 = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSignError(null);
+    try {
+      setIsSigning(true);
+      const returnId = activeReturnId || `ret_${state.taxYear}_${Date.now()}`;
+      const res = await fetch("/api/filing/generate-receipt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          returnId,
+          taxYear: state.taxYear,
+          signerName,
+          selfSelectPin,
+          agreedToPerjury,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.receipt) {
+        throw new Error(data.error || "Unable to verify e-signature.");
+      }
+      setSignedReceipt(data.receipt);
+      if (user) {
+        await saveCurrentReturn(state, calculation, "filed", "filed_pdf");
+        await logFilingArtifact(
+          "esign_8879",
+          data.receipt.receiptCode,
+          data.receipt.signerName,
+          { submissionHash: data.receipt.submissionHash, taxYear: state.taxYear },
+          state,
+          calculation
+        );
+      }
+    } catch (err: any) {
+      setSignError(err.message || "E-signature verification failed.");
+    } finally {
+      setIsSigning(false);
+    }
+  };
+
   const handlePrint = () => {
+    if (user) {
+      logFilingArtifact(
+        "print_package",
+        `PRT-${state.taxYear}-${Date.now().toString().slice(-6)}`,
+        signerName || defaultSigner,
+        { taxYear: state.taxYear },
+        state,
+        calculation
+      ).catch(() => {});
+    }
     window.print();
   };
 
@@ -77,6 +147,16 @@ export const Form1040PrintView: React.FC<Form1040PrintViewProps> = ({
         "Taxpayer";
       const filename = `The_Keeton_TaxFlow_1040_${taxpayerName}_${state.taxYear}.pdf`;
       pdf.save(filename);
+      if (user) {
+        logFilingArtifact(
+          "pdf_export",
+          signedReceipt?.receiptCode || `PDF-${state.taxYear}-${Date.now().toString().slice(-6)}`,
+          signerName || defaultSigner,
+          { filename, taxYear: state.taxYear, orderId: activeOrder?.orderId || "preview" },
+          state,
+          calculation
+        ).catch(() => {});
+      }
       setPdfDownloaded(true);
       setTimeout(() => setPdfDownloaded(false), 3000);
     } catch (err) {
@@ -119,6 +199,107 @@ export const Form1040PrintView: React.FC<Form1040PrintViewProps> = ({
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto py-4">
+      {/* Stage 7 Payment Verification & IRS Form 8879 E-Signature Panel (Hidden in Print) */}
+      <div className="print:hidden bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5">
+            <div className={`p-2 rounded-lg ${activeOrder ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+              {activeOrder ? <ShieldCheck className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+            </div>
+            <div>
+              <div className="text-xs font-extrabold text-slate-900">
+                Stage 7 Final Filing Gate — {activeOrder ? `Paid (${activeOrder.planName})` : "Preview Mode (Payment Pending)"}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {activeOrder
+                  ? `Verified Order Receipt #${activeOrder.receiptNumber} • Official PDF & Print Authorized`
+                  : "Complete Stage 1 Checkout to link a verified payment receipt to your official IRS filing binder."}
+              </div>
+            </div>
+          </div>
+
+          {!activeOrder && onGoToCheckout && (
+            <button
+              type="button"
+              onClick={onGoToCheckout}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Complete Checkout &amp; Pay</span>
+            </button>
+          )}
+        </div>
+
+        {/* Form 8879 E-Signature Authorization */}
+        {signedReceipt ? (
+          <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+              <div>
+                <div className="font-bold text-emerald-950">
+                  IRS Form 8879 E-Signed by {signedReceipt.signerName}
+                </div>
+                <div className="font-mono text-[11px] text-emerald-700">
+                  Receipt: {signedReceipt.receiptCode} • SHA-256: {signedReceipt.submissionHash}
+                </div>
+              </div>
+            </div>
+            <span className="text-[11px] font-semibold text-emerald-800 bg-white px-2.5 py-1 rounded-md border border-emerald-200">
+              Logged to Edge Vault
+            </span>
+          </div>
+        ) : (
+          <form onSubmit={handleSignForm8879} className="space-y-3">
+            <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <PenTool className="w-3.5 h-3.5 text-indigo-600" />
+              <span>IRS Form 8879 Self-Select PIN E-Signature Authorization</span>
+            </div>
+            {signError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700 font-semibold">
+                {signError}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                required
+                value={signerName}
+                onChange={(e) => setSignerName(e.target.value)}
+                placeholder="Taxpayer Full Legal Name"
+                className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none"
+              />
+              <input
+                type="text"
+                maxLength={5}
+                required
+                value={selfSelectPin}
+                onChange={(e) => setSelfSelectPin(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                placeholder="5-Digit IRS Self-Select PIN (e.g. 12345)"
+                className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none font-mono"
+              />
+              <button
+                type="submit"
+                disabled={isSigning}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {isSigning ? "Generating 8879 Receipt..." : "Sign Form 8879 & Stamp Return"}
+              </button>
+            </div>
+            <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={agreedToPerjury}
+                onChange={(e) => setAgreedToPerjury(e.target.checked)}
+                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              <span>
+                Under penalties of perjury, I declare that I have examined this {state.taxYear} Form 1040 return and schedules and authorize electronic signature stamping.
+              </span>
+            </label>
+          </form>
+        )}
+      </div>
+
       {/* Top Action Bar (Hidden in Print) */}
       <div className="print:hidden bg-white rounded-xl border border-slate-200 p-6 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -809,7 +990,7 @@ export const Form1040PrintView: React.FC<Form1040PrintViewProps> = ({
           <div className="mt-8 pt-6 border-t-2 border-slate-900 page-break-before font-mono">
             <div className="flex items-center justify-between border-b-2 border-slate-900 pb-2 mb-4">
               <div>
-                <span className="font-sans font-black text-base uppercase">FORM W-2 (2024)</span>
+                <span className="font-sans font-black text-base uppercase">FORM W-2 ({state.taxYear})</span>
                 <span className="text-xs ml-2 text-slate-600">Wage and Tax Statement Attachment</span>
               </div>
               <div className="text-[10px] text-slate-500">Copy B — To Be Filed With Employee's Federal Tax Return</div>
@@ -860,7 +1041,7 @@ export const Form1040PrintView: React.FC<Form1040PrintViewProps> = ({
           <div className="mt-8 pt-6 border-t-2 border-slate-900 font-mono">
             <div className="flex items-center justify-between border-b-2 border-slate-900 pb-2 mb-4">
               <div>
-                <span className="font-sans font-black text-base uppercase">FORM 1099-NEC (2024)</span>
+                <span className="font-sans font-black text-base uppercase">FORM 1099-NEC ({state.taxYear})</span>
                 <span className="text-xs ml-2 text-slate-600">Nonemployee Compensation Statements</span>
               </div>
               <div className="text-[10px] text-slate-500">Copy B — For Recipient</div>
@@ -911,9 +1092,11 @@ export const Form1040PrintView: React.FC<Form1040PrintViewProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-slate-300">
             <div>
               <div className="border-b border-slate-900 pb-1 font-mono font-bold">
-                {state.taxpayer.firstName} {state.taxpayer.lastName}
+                {signedReceipt ? `/s/ ${signedReceipt.signerName}` : `${state.taxpayer.firstName} ${state.taxpayer.lastName}`}
               </div>
-              <div className="text-[10px] text-slate-500 pt-0.5">Your signature</div>
+              <div className="text-[10px] text-slate-500 pt-0.5">
+                {signedReceipt ? `E-Signed (${signedReceipt.receiptCode})` : "Your signature"}
+              </div>
             </div>
             <div>
               <div className="border-b border-slate-900 pb-1 font-mono">

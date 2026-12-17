@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   TaxReturnState,
   TaxCalculationResult,
@@ -35,6 +35,7 @@ interface BusinessTaxModuleProps {
   onUpdateTaxState: (updater: (prev: TaxReturnState) => TaxReturnState) => void;
   activeSubTab?: "profile" | "revenue" | "expenses" | "home_vehicle" | "summary" | "ai_review";
   onSubTabChange?: (tab: "profile" | "revenue" | "expenses" | "home_vehicle" | "summary" | "ai_review") => void;
+  onSaveAndContinue?: () => void;
 }
 
 export const BusinessTaxModule: React.FC<BusinessTaxModuleProps> = ({
@@ -43,10 +44,15 @@ export const BusinessTaxModule: React.FC<BusinessTaxModuleProps> = ({
   onUpdateTaxState,
   activeSubTab = "profile",
   onSubTabChange,
+  onSaveAndContinue,
 }) => {
   const [currentTab, setCurrentTab] = useState<"profile" | "revenue" | "expenses" | "home_vehicle" | "summary" | "ai_review">(
     activeSubTab
   );
+
+  useEffect(() => {
+    setCurrentTab(activeSubTab);
+  }, [activeSubTab]);
 
   const handleTabChange = (tab: "profile" | "revenue" | "expenses" | "home_vehicle" | "summary" | "ai_review") => {
     setCurrentTab(tab);
@@ -664,7 +670,17 @@ export const BusinessTaxModule: React.FC<BusinessTaxModuleProps> = ({
       {/* ---------------- TAB 3: EXPENSES & CREDIT CARD LEDGER ---------------- */}
       {currentTab === "expenses" && (
         <div className="space-y-6">
-          <CreditCardManager taxState={taxState} onUpdateTaxState={onUpdateTaxState} />
+          <CreditCardManager
+            business={taxState.business}
+            onChange={(updatedBusiness) =>
+              onUpdateTaxState((prev) => ({
+                ...prev,
+                business: updatedBusiness,
+              }))
+            }
+            marginalRate={calculation.marginalTaxRate}
+            onNextStep={() => handleTabChange("home_vehicle")}
+          />
         </div>
       )}
 
@@ -1096,6 +1112,23 @@ export const BusinessTaxModule: React.FC<BusinessTaxModuleProps> = ({
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Bottom Pipeline Save & Continue Bar */}
+      {onSaveAndContinue && (
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-xs text-slate-600">
+            <span className="font-bold text-slate-900">Stage 3 Complete?</span> Save Schedule C, 1099-NECs &amp; Credit Card Ledger to Firestore and proceed to your State Return.
+          </div>
+          <button
+            type="button"
+            onClick={onSaveAndContinue}
+            className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-xs shadow-xs transition-colors cursor-pointer flex items-center gap-2 shrink-0"
+          >
+            <span>Save Business DB &amp; Continue to State Return</span>
+            <span>→</span>
+          </button>
         </div>
       )}
     </div>
